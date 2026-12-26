@@ -112,7 +112,7 @@ final class HttpTest extends TestCase
     {
         [$id, $csrf] = $this->toConfirm();
         $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
-        $r = $this->post(['action' => 'confirm', 'submission_id' => $id, 'csrf' => $csrf, 'message' => '追加の質問'] + self::INPUT);
+        $r = $this->follow($this->post(['action' => 'confirm', 'submission_id' => $id, 'csrf' => $csrf, 'message' => '追加の質問'] + self::INPUT));
         $newId = $this->hidden($r['body'], 'submission_id');
         self::assertNotSame($id, $newId);
         $this->post(['action' => 'send', 'submission_id' => $newId, 'csrf' => $csrf]);
@@ -130,20 +130,35 @@ final class HttpTest extends TestCase
     public function test入力に戻ると打った文が残っている(): void
     {
         [$id, $csrf] = $this->toConfirm();
-        $body = $this->post(['action' => 'back', 'submission_id' => $id, 'csrf' => $csrf])['body'];
+        $body = $this->follow($this->post(['action' => 'back', 'submission_id' => $id, 'csrf' => $csrf]))['body'];
         self::assertStringContainsString('value="見本 太郎"', $body);
         self::assertStringContainsString("1行目\n2行目</textarea>", $body);
         self::assertStringContainsString('<option selected>その他', $body);
     }
 
-    public function test直す所があると422で欄の横に理由が出て文が残る(): void
+    public function test直す所があると欄の横に理由が出て文が残り送る事はできない(): void
     {
         $r = $this->confirm(['email' => 'taro'] + self::INPUT);
-        self::assertSame(422, $r['status']);
         self::assertStringContainsString('id="e-email"', $r['body']);
         self::assertStringContainsString('aria-describedby="e-email"', $r['body']);
         self::assertStringContainsString('value="見本 太郎"', $r['body']);
+        $send = $this->post(['action' => 'send', 'submission_id' => $this->hidden($r['body'], 'submission_id'), 'csrf' => $this->hidden($r['body'], 'csrf')]);
+        self::assertSame(409, $send['status'], '確認の画面を飛ばして送っても、受け付けない');
         self::assertCount(0, $this->rows());
+    }
+
+    public function test送った後に確認の画面へ戻ると完了へ移る(): void
+    {
+        [$id, $csrf] = $this->toConfirm();
+        $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
+        self::assertSame('?done=1', $this->get("?confirm=$id")['location']);
+    }
+
+    public function test人の確認の画面は番号を知っていても見えない(): void
+    {
+        [$id] = $this->toConfirm();
+        $this->cookies = [];
+        self::assertStringNotContainsString('見本 太郎', $this->get("?confirm=$id")['body'] . $this->get("?edit=$id")['body']);
     }
 
     public function testタグを入れても画面では文字のまま(): void
@@ -169,7 +184,7 @@ final class HttpTest extends TestCase
     public function test機械が見えない欄を埋めたら進めない(): void
     {
         $r = $this->confirm(['website' => 'https://spam.example'] + self::INPUT);
-        self::assertSame(422, $r['status']);
+        self::assertStringContainsString('もう一度「確認へ進む」を押してください', $r['body']);
         self::assertStringNotContainsString('spam.example', $r['body']);
     }
 
@@ -226,12 +241,22 @@ final class HttpTest extends TestCase
 
     /**
      * @param array<string, string> $input
-     * @return array{status: int, body: string}
+     * @return array{status: int, body: string, location: string}
      */
     private function confirm(array $input): array
     {
         $form = $this->get()['body'];
-        return $this->post(['action' => 'confirm', 'submission_id' => $this->hidden($form, 'submission_id'), 'csrf' => $this->hidden($form, 'csrf')] + $input);
+        return $this->follow($this->post(['action' => 'confirm', 'submission_id' => $this->hidden($form, 'submission_id'), 'csrf' => $this->hidden($form, 'csrf')] + $input));
+    }
+
+    /**
+     * @param array{status: int, body: string, location: string} $r
+     * @return array{status: int, body: string, location: string}
+     */
+    private function follow(array $r): array
+    {
+        self::assertSame(303, $r['status']);
+        return $this->get($r['location']);
     }
 
     private function hidden(string $body, string $name): string
@@ -240,7 +265,7 @@ final class HttpTest extends TestCase
         return $m[1];
     }
 
-    /** @return array{status: int, body: string} */
+    /** @return array{status: int, body: string, location: string} */
     private function get(string $path = ''): array
     {
         return $this->execute($this->request($path, null));
@@ -248,7 +273,7 @@ final class HttpTest extends TestCase
 
     /**
      * @param array<string, string> $data
-     * @return array{status: int, body: string}
+     * @return array{status: int, body: string, location: string}
      */
     private function post(array $data): array
     {
@@ -273,12 +298,14 @@ final class HttpTest extends TestCase
         return $h;
     }
 
-    /** @return array{status: int, body: string} */
+    /** @return array{status: int, body: string, location: string} */
     private function execute(CurlHandle $h): array
     {
         $body = curl_exec($h);
         self::assertIsString($body, curl_error($h));
-        return ['status' => curl_getinfo($h, CURLINFO_RESPONSE_CODE), 'body' => $body];
+        // 移り先は「?done=1」のような相対の形だけ。よそのサイトへは移らない
+        $location = substr((string) curl_getinfo($h, CURLINFO_REDIRECT_URL), strlen($this->url));
+        return ['status' => curl_getinfo($h, CURLINFO_RESPONSE_CODE), 'body' => $body, 'location' => $location];
     }
 
     /** @return list<array<string, mixed>> */

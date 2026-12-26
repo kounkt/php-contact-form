@@ -25,7 +25,7 @@ final class App
 
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
         if ($method === 'GET' || $method === 'HEAD') {
-            isset($_GET['done']) && isset($_SESSION['last_sent']) ? $this->showDone() : $this->showForm(self::EMPTY);
+            $this->show();
             return;
         }
         if ($method !== 'POST') {
@@ -35,10 +35,7 @@ final class App
         }
 
         $action = $_POST['action'] ?? '';
-        $id = $_POST['submission_id'] ?? '';
-        if (!is_string($id) || preg_match('/\A[0-9a-f]{32}\z/', $id) !== 1) {
-            $id = '';
-        }
+        $id = self::id($_POST['submission_id'] ?? '');
 
         $token = $_POST['csrf'] ?? '';
         if (!is_string($token) || !hash_equals($_SESSION['csrf'], $token)) {
@@ -50,48 +47,66 @@ final class App
 
         match ($action) {
             'confirm' => $this->confirm($id),
-            'back' => $this->showForm($_SESSION['drafts'][$id] ?? self::EMPTY, id: $id),
+            'back' => $this->redirect('edit', $id),
             'send' => $this->send($id),
             default => $this->showForm(self::EMPTY, [], 'もう一度お試しください。', 400),
         };
     }
 
+    /** 画面はどれも GET で出す。POST の後は必ず移るので、「戻る」や再読み込みでブラウザの警告が出ない */
+    private function show(): void
+    {
+        $confirm = self::id($_GET['confirm'] ?? '');
+        $edit = self::id($_GET['edit'] ?? '');
+
+        if (isset($_GET['done']) && isset($_SESSION['last_sent'])) {
+            $this->render('done', ['no' => Notifier::receiptNo($_SESSION['last_sent']), 'mailOk' => $_SESSION['mail_ok'] ?? false]);
+        } elseif ($confirm !== '' && in_array($confirm, $_SESSION['sent'], true)) {
+            $this->redirect('done', '1');
+        } elseif ($confirm !== '' && ($_SESSION['drafts'][$confirm]['ready'] ?? false)) {
+            $this->render('confirm', ['v' => $_SESSION['drafts'][$confirm]['v'], 'id' => $confirm]);
+        } elseif ($edit !== '' && isset($_SESSION['drafts'][$edit])) {
+            $d = $_SESSION['drafts'][$edit];
+            $this->showForm($d['v'], $d['errors'], $d['notice'], id: $edit);
+        } else {
+            $this->showForm(self::EMPTY);
+        }
+    }
+
     private function confirm(string $id): void
     {
-        [$v, $errors] = InquiryForm::read($_POST);
-        if ($errors !== []) {
-            $this->showForm($v, $errors, '', 422, $id);
-            return;
-        }
-        // 人には見えない欄。埋まっていたら自動の書き込みの疑い。
-        // ブラウザの自動入力の事もあるので、捨てずに理由を伝えて入力へ戻す
-        if (($_POST['website'] ?? '') !== '') {
-            $this->showForm($v, [], '自動の入力と見分けられませんでした。お手数ですが、もう一度「確認へ進む」を押してください。', 422, $id);
-            return;
-        }
         // 送り終えた画面へ戻って書き直した時は、別のお問い合わせとして扱う
         if ($id === '' || in_array($id, $_SESSION['sent'], true)) {
             $id = bin2hex(random_bytes(16));
         }
+        [$v, $errors] = InquiryForm::read($_POST);
+
+        // 人には見えない欄。埋まっていたら自動の書き込みの疑い。
+        // ブラウザの自動入力の事もあるので、捨てずに理由を伝えて入力へ戻す
+        $notice = ($_POST['website'] ?? '') === '' ? ''
+            : '自動の入力と見分けられませんでした。お手数ですが、もう一度「確認へ進む」を押してください。';
+        $ready = $errors === [] && $notice === '';
+
         unset($_SESSION['drafts'][$id]);
-        $_SESSION['drafts'][$id] = $v;
+        $_SESSION['drafts'][$id] = ['v' => $v, 'errors' => $errors, 'notice' => $notice, 'ready' => $ready];
         $_SESSION['drafts'] = array_slice($_SESSION['drafts'], -5, null, true);
-        $this->render('confirm', ['v' => $v, 'id' => $id]);
+        $this->redirect($ready ? 'confirm' : 'edit', $id);
     }
 
     private function send(string $id): void
     {
         // 二度押し・再読み込み・「戻る」からの送り直しは、完了の画面へ送るだけ
         if ($id !== '' && in_array($id, $_SESSION['sent'], true)) {
-            $this->redirectToDone($id);
+            $this->redirect('done', '1');
             return;
         }
         // 確認した内容はサーバー側に持っているので、確認の後に書き換えられない
-        $v = $_SESSION['drafts'][$id] ?? null;
-        if ($v === null) {
+        $draft = $_SESSION['drafts'][$id] ?? null;
+        if ($draft === null || !$draft['ready']) {
             $this->showForm(self::EMPTY, [], '確認した内容が見つかりませんでした。お手数ですが、もう一度入力してください。', 409);
             return;
         }
+        $v = $draft['v'];
 
         try {
             $store = InquiryStore::connect($this->config);
@@ -111,8 +126,9 @@ final class App
         $_SESSION['mail_ok'] = $isNew && $this->notify($store, $id, $v);
 
         $_SESSION['sent'] = array_slice([...$_SESSION['sent'], $id], -20);
+        $_SESSION['last_sent'] = $id;
         unset($_SESSION['drafts'][$id]);
-        $this->redirectToDone($id);
+        $this->redirect('done', '1');
     }
 
     /** @param array<string, string> $v */
@@ -134,15 +150,14 @@ final class App
         }
     }
 
-    private function redirectToDone(string $id): void
+    private function redirect(string $screen, string $value): void
     {
-        $_SESSION['last_sent'] = $id;
-        header('Location: ?done=1', true, 303);
+        header("Location: ?$screen=$value", true, 303);
     }
 
-    private function showDone(): void
+    private static function id(mixed $value): string
     {
-        $this->render('done', ['no' => Notifier::receiptNo($_SESSION['last_sent']), 'mailOk' => $_SESSION['mail_ok'] ?? false]);
+        return is_string($value) && preg_match('/\A[0-9a-f]{32}\z/', $value) === 1 ? $value : '';
     }
 
     /**

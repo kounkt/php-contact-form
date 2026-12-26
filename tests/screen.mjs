@@ -12,7 +12,7 @@ for (const [name, width, js] of [['pc', 1200, true], ['phone', 375, false]]) {
   const page = await context.newPage();
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  const fits = async (what) => ok(await page.locator('body').evaluate((b) => b.ownerDocument.documentElement.scrollWidth <= b.ownerDocument.documentElement.clientWidth).catch(() => null) ?? true, `${name}: ${what}が横にはみ出さない`);
+  const fits = async (what) => ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${name}: ${what}が横にはみ出さない`);
 
   await page.goto(url);
   ok(!(await page.locator('#website').isVisible()) || (await page.locator('#website').boundingBox()).x < 0, `${name}: 見えない欄は画面の外`);
@@ -24,7 +24,7 @@ for (const [name, width, js] of [['pc', 1200, true], ['phone', 375, false]]) {
   ok(await page.getByText('あと3か所、ご確認ください。').isVisible(), `${name}: 直す所の数が出る`);
   ok((await page.getByLabel('お名前').inputValue()) === '見本 太郎', `${name}: 打った名前が残る`);
   ok((await page.getByLabel('お問い合わせ内容').inputValue()).includes('\n広さは6畳'), `${name}: 打った内容が改行ごと残る`);
-  if (js) await fits('直す所の画面');
+  await fits('直す所の画面');
   await page.screenshot({ path: `shots/${name}-2-errors.png`, fullPage: true });
 
   await page.getByLabel('メールアドレス').fill('ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍ');
@@ -33,7 +33,7 @@ for (const [name, width, js] of [['pc', 1200, true], ['phone', 375, false]]) {
   await page.getByRole('button', { name: '確認へ進む' }).click();
   ok(await page.getByText('まだ送られていません。').isVisible(), `${name}: 確認の画面に進む`);
   ok(await page.getByText('taro@example.com').isVisible(), `${name}: 全角のメールが半角になる`);
-  if (js) await fits('確認の画面');
+  await fits('確認の画面');
   await page.screenshot({ path: `shots/${name}-3-confirm.png`, fullPage: true });
 
   await page.getByRole('button', { name: '入力に戻って直す' }).click();
@@ -47,8 +47,8 @@ for (const [name, width, js] of [['pc', 1200, true], ['phone', 375, false]]) {
   await page.reload();
   ok((await page.locator('.no').innerText()) === no, `${name}: 読み込み直しても同じ番号`);
   await page.goBack();
-  ok(await page.locator('h1').isVisible(), `${name}: 戻るを押しても画面が出る`);
-  ok(errors.filter((e) => !/422|favicon/.test(e)).length === 0, `${name}: ブラウザのエラーなし ${errors.join(' / ')}`);
+  ok((await page.locator('.no').innerText()) === no, `${name}: 送った後に「戻る」を押しても、完了の画面が出る`);
+  ok(errors.filter((e) => !/favicon/.test(e)).length === 0, `${name}: ブラウザのエラーなし ${errors.join(' / ')}`);
   await context.close();
 }
 await browser.close();
