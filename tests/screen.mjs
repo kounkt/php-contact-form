@@ -42,7 +42,7 @@ for (const [name, width, js] of [['pc', 1200, true], ['phone', 375, false]]) {
   await page.getByRole('button', { name: 'この内容で送る' }).dblclick();
   await page.getByText('お問い合わせを受け付けました。').waitFor();
   const no = await page.locator('.no').innerText();
-  ok(/^[0-9A-F]{8}$/.test(no), `${name}: 受付番号が出る`);
+  ok(/^[0-9A-F]{4}-[0-9A-F]{4}$/.test(no), `${name}: 受付番号が出る`);
   await page.screenshot({ path: `shots/${name}-4-done.png`, fullPage: true });
   await page.reload();
   ok((await page.locator('.no').innerText()) === no, `${name}: 読み込み直しても同じ番号`);

@@ -18,6 +18,10 @@ $rows = ['お名前' => $v['name'], '会社名' => $v['company'], 'メールア�
 <form method="post" action="./">
 <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
 <input type="hidden" name="submission_id" value="<?= $h($id) ?>">
+<?php /* 時間が経って確認の記録が消えた時に、打った文を入力の画面へ戻すため。保存には使わない */ ?>
+<?php foreach ($v as $field => $value): ?>
+<input type="hidden" name="<?= $h($field) ?>" value="<?= $h($value) ?>">
+<?php endforeach ?>
 <p class="actions"><button class="main" name="action" value="send">この内容で送る</button>
 <button name="action" value="back">入力に戻って直す</button></p>
 </form>

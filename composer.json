@@ -13,6 +13,6 @@
         "phpunit/phpunit": "^11.5"
     },
     "scripts": {
-        "test": "phpunit --testdox --display-warnings tests"
+        "test": "phpunit --testdox --display-warnings --fail-on-warning tests"
     }
 }

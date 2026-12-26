@@ -32,7 +32,7 @@ final class Notifier
         // 他人のアドレスと宣伝文を入れて、このフォームから迷惑メールを送らせる使い方を防ぐため
         $toCustomer = $this->mailer->send(
             $v['email'],
-            "お問い合わせを受け付けました（受付番号 $no）",
+            "お問い合わせを受け付けました（受付番号 {$no}）",
             "{$this->siteName}です。お問い合わせを受け付けました。\n受付番号：$no\n\n"
             . "内容を確かめて、担当者からご連絡します。\nお心当たりがない時は、このメールを破棄してください。\n"
         );
@@ -42,6 +42,7 @@ final class Notifier
 
     public static function receiptNo(string $id): string
     {
-        return strtoupper(substr($id, 0, 8));
+        // 間に「-」を入れる。読み上げやすく、Excel で開いても数字に化けない
+        return strtoupper(substr($id, 0, 4) . '-' . substr($id, 4, 4));
     }
 }

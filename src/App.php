@@ -41,7 +41,7 @@ final class App
         if (!is_string($token) || !hash_equals($_SESSION['csrf'], $token)) {
             // 長く開いたままの画面から送られた時もここに来る。打った文は消さずに返す
             [$v] = InquiryForm::read($_POST);
-            $this->showForm($v, [], '画面を開いてから時間が経ったため、送信を止めました。内容をご確認のうえ、もう一度お進みください。', 403);
+            $this->showForm($v, [], 'まだ送られていません。画面を開いてから時間が経ったか、ブラウザの Cookie が止められています。内容をご確認のうえ、もう一度お進みください。', 403);
             return;
         }
 
@@ -60,7 +60,7 @@ final class App
         $edit = self::id($_GET['edit'] ?? '');
 
         if (isset($_GET['done']) && isset($_SESSION['last_sent'])) {
-            $this->render('done', ['no' => Notifier::receiptNo($_SESSION['last_sent']), 'mailOk' => $_SESSION['mail_ok'] ?? false]);
+            $this->render('done', ['no' => Notifier::receiptNo($_SESSION['last_sent']), 'mail' => $_SESSION['mail'] ?? '']);
         } elseif ($confirm !== '' && in_array($confirm, $_SESSION['sent'], true)) {
             $this->redirect('done', '1');
         } elseif ($confirm !== '' && ($_SESSION['drafts'][$confirm]['ready'] ?? false)) {
@@ -84,7 +84,7 @@ final class App
         // 人には見えない欄。埋まっていたら自動の書き込みの疑い。
         // ブラウザの自動入力の事もあるので、捨てずに理由を伝えて入力へ戻す
         $notice = ($_POST['website'] ?? '') === '' ? ''
-            : '自動の入力と見分けられませんでした。お手数ですが、もう一度「確認へ進む」を押してください。';
+            : 'まだ送られていません。自動入力と区別できなかったため、もう一度「確認へ進む」を押してください。';
         $ready = $errors === [] && $notice === '';
 
         unset($_SESSION['drafts'][$id]);
@@ -103,27 +103,28 @@ final class App
         // 確認した内容はサーバー側に持っているので、確認の後に書き換えられない
         $draft = $_SESSION['drafts'][$id] ?? null;
         if ($draft === null || !$draft['ready']) {
-            $this->showForm(self::EMPTY, [], '確認した内容が見つかりませんでした。お手数ですが、もう一度入力してください。', 409);
+            [$v] = InquiryForm::read($_POST);
+            $this->showForm($v, [], 'まだ送られていません。内容をご確認のうえ、もう一度「確認へ進む」を押してください。', 409);
             return;
         }
         $v = $draft['v'];
 
         try {
             $store = InquiryStore::connect($this->config);
-            $sender = $this->senderHash();
-            if (!$store->exists($id) && $store->countRecent($sender, $this->config['limit_seconds']) >= $this->config['limit_count']) {
-                $this->showForm($v, [], '短い時間に続けて届いたため、受付を止めています。少し時間をおいて、もう一度お試しください。', 429, $id);
-                return;
-            }
-            $isNew = $store->add($id, $v, $sender);
+            $isNew = $this->addWithinLimit($store, $id, $v);
         } catch (Throwable $e) {
             error_log('contact-form: 保存できませんでした: ' . $e->getMessage());
             $this->showForm($v, [], '保存できませんでした。入力した内容は残っています。時間をおいて、もう一度お試しください。', 500, $id);
             return;
         }
 
+        if ($isNew === null) {
+            $this->showForm($v, [], '短い時間に続けて届いたため、受付を止めています。少し時間をおいて、もう一度お試しください。', 429, $id);
+            return;
+        }
+
         // 保存が先、メールは後。メールが失敗しても、お問い合わせは残る
-        $_SESSION['mail_ok'] = $isNew && $this->notify($store, $id, $v);
+        $_SESSION['mail'] = $isNew ? $this->notify($store, $id, $v) : '';
 
         $_SESSION['sent'] = array_slice([...$_SESSION['sent'], $id], -20);
         $_SESSION['last_sent'] = $id;
@@ -131,22 +132,65 @@ final class App
         $this->redirect('done', '1');
     }
 
+    /**
+     * 件数を数えてから保存するまでを、1人ずつ順番に進める（同時に送って制限をすり抜けるのを防ぐ）。
+     *
+     * @param array<string, string> $v
+     * @return bool|null 新しく保存＝true／もう在る＝false／件数の制限＝null
+     */
+    private function addWithinLimit(InquiryStore $store, string $id, array $v): ?bool
+    {
+        $f = fopen($this->config['key_file'], 'c+');
+        if ($f === false || !flock($f, LOCK_EX)) {
+            throw new \RuntimeException('鍵のファイルを開けません');
+        }
+        try {
+            $key = (string) stream_get_contents($f);
+            if (strlen($key) !== 64) {
+                $key = bin2hex(random_bytes(32));
+                ftruncate($f, 0);
+                rewind($f);
+                fwrite($f, $key);
+                fflush($f);
+                chmod($this->config['key_file'], 0600);
+            }
+            // 接続元のアドレスは、そのまま残さない。件数を数えるための、元に戻しにくい値だけを持つ
+            $sender = hash_hmac('sha256', self::network($_SERVER['REMOTE_ADDR'] ?? ''), $key);
+            if (!$store->exists($id) && $store->countRecent($sender, $this->config['limit_seconds']) >= $this->config['limit_count']) {
+                return null;
+            }
+            return $store->add($id, $v, $sender);
+        } finally {
+            fclose($f);
+        }
+    }
+
+    /** IPv6 は1つの契約に多くのアドレスが付くので、前半（/64）でまとめて数える */
+    public static function network(string $address): string
+    {
+        $bin = @inet_pton($address);
+        $isV6 = $bin !== false && strlen($bin) === 16 && !str_starts_with($bin, str_repeat("\0", 10) . "\xFF\xFF");
+        return $isV6 ? bin2hex(substr($bin, 0, 8)) : $address;
+    }
+
     /** @param array<string, string> $v */
-    private function notify(InquiryStore $store, string $id, array $v): bool
+    private function notify(InquiryStore $store, string $id, array $v): string
     {
         try {
-            $mailer = $this->config['mail_mode'] === 'mail'
+            $real = $this->config['mail_mode'] === 'mail';
+            $mailer = $real
                 ? new ServerMailer($this->config['mail_from'])
                 : new FileMailer($this->config['mail_dir']);
             $ok = (new Notifier($mailer, $this->config['site_name'], $this->config['mail_to']))->notify($id, $v);
-            $store->setMailStatus($id, $ok ? 'sent' : 'failed');
+            $status = $ok ? ($real ? 'sent' : 'file') : 'failed';
+            $store->setMailStatus($id, $status);
             if (!$ok) {
                 error_log('contact-form: メールを送れませんでした。受付番号 ' . Notifier::receiptNo($id));
             }
-            return $ok;
+            return $status;
         } catch (Throwable $e) {
             error_log('contact-form: 知らせの途中で止まりました。受付番号 ' . Notifier::receiptNo($id) . ': ' . $e->getMessage());
-            return false;
+            return 'failed';
         }
     }
 
@@ -177,7 +221,7 @@ final class App
     private function render(string $template, array $vars): void
     {
         header('Content-Type: text/html; charset=UTF-8');
-        $vars += ['siteName' => $this->config['site_name'], 'csrf' => $_SESSION['csrf']];
+        $vars += ['siteName' => $this->config['site_name'], 'csrf' => $_SESSION['csrf'], 'privacyUrl' => $this->config['privacy_url']];
         (static function (string $__template, array $__vars): void {
             extract($__vars);
             require __DIR__ . '/../templates/layout.php';
@@ -197,28 +241,5 @@ final class App
         $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
         $_SESSION['drafts'] ??= [];
         $_SESSION['sent'] ??= [];
-    }
-
-    /** 接続元のアドレスは、そのまま残さない。件数を数えるための、元に戻しにくい値だけを持つ */
-    private function senderHash(): string
-    {
-        $file = $this->config['key_file'];
-        $key = is_file($file) ? (string) file_get_contents($file) : '';
-        if (strlen($key) !== 64) {
-            $f = fopen($file, 'c+');
-            if ($f === false || !flock($f, LOCK_EX)) {
-                throw new \RuntimeException('鍵のファイルを作れません');
-            }
-            $key = (string) stream_get_contents($f);
-            if (strlen($key) !== 64) {
-                $key = bin2hex(random_bytes(32));
-                ftruncate($f, 0);
-                rewind($f);
-                fwrite($f, $key);
-                chmod($file, 0600);
-            }
-            fclose($f);
-        }
-        return hash_hmac('sha256', $_SERVER['REMOTE_ADDR'] ?? '', $key);
     }
 }

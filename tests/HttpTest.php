@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Chiero\ContactForm;
 
 use CurlHandle;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../src/bootstrap.php';
@@ -31,8 +32,11 @@ final class HttpTest extends TestCase
         $this->stop();
     }
 
-    /** @param array<string, string> $env */
-    private function start(array $env): void
+    /**
+     * @param array<string, string> $env
+     * @param list<string> $options
+     */
+    private function start(array $env, array $options = []): void
     {
         $this->cookies = [];
         $this->dir = sys_get_temp_dir() . '/contact-' . bin2hex(random_bytes(6));
@@ -43,14 +47,15 @@ final class HttpTest extends TestCase
         $this->url = "http://$address/";
         $base = ['DB_DSN' => "sqlite:{$this->dir}/db.sqlite", 'DB_USER' => '', 'DB_PASSWORD' => ''];
         // MySQL の時も、試験ごとに空の表から始める
-        if (getenv('DB_DSN') !== false) {
-            $base = ['DB_DSN' => getenv('DB_DSN'), 'DB_USER' => (string) getenv('DB_USER'), 'DB_PASSWORD' => (string) getenv('DB_PASSWORD')];
+        // 下で表を消すので、本番の設定（DB_DSN や config.local.php）は決して読まない
+        if (getenv('TEST_DB_DSN') !== false) {
+            $base = ['DB_DSN' => getenv('TEST_DB_DSN'), 'DB_USER' => (string) getenv('TEST_DB_USER'), 'DB_PASSWORD' => (string) getenv('TEST_DB_PASSWORD')];
             (new \PDO($base['DB_DSN'], $base['DB_USER'], $base['DB_PASSWORD']))->exec('DROP TABLE IF EXISTS inquiries');
         }
-        $all = $env + $base + ['MAIL_DIR' => "{$this->dir}/mail", 'KEY_FILE' => "{$this->dir}/key", 'PHP_CLI_SERVER_WORKERS' => '8'] + getenv();
+        $all = $env + $base + ['CONFIG_FILE' => '/dev/null', 'MAIL_MODE' => 'file', 'LIMIT_COUNT' => '5', 'LIMIT_SECONDS' => '600', 'PRIVACY_URL' => '', 'MAIL_DIR' => "{$this->dir}/mail", 'KEY_FILE' => "{$this->dir}/key", 'PHP_CLI_SERVER_WORKERS' => '8'] + getenv();
         $this->config = $all;
         $this->server = proc_open(
-            ['setsid', PHP_BINARY, '-d', "session.save_path={$this->dir}", '-d', "error_log={$this->dir}/error.log", '-S', $address, '-t', __DIR__ . '/../public'],
+            ['setsid', PHP_BINARY, '-d', "session.save_path={$this->dir}", '-d', "error_log={$this->dir}/error.log", ...$options, '-S', $address, '-t', __DIR__ . '/../public'],
             [1 => ['file', '/dev/null', 'w'], 2 => ['file', "{$this->dir}/server.log", 'w']],
             $pipes,
             null,
@@ -83,9 +88,9 @@ final class HttpTest extends TestCase
         self::assertSame(303, $r['status']);
         $done = $this->get('?done=1');
         self::assertStringContainsString(Notifier::receiptNo($id), $done['body']);
-        self::assertStringContainsString('受付のメールをお送りしました', $done['body']);
+        self::assertStringContainsString('メールは送っていません', $done['body'], '試用の設定では、送ったと言わない');
         self::assertSame(['1行目' . "\n" . '2行目'], array_column($this->rows(), 'message'));
-        self::assertSame(['sent'], array_column($this->rows(), 'mail_status'));
+        self::assertSame(['file'], array_column($this->rows(), 'mail_status'));
         self::assertCount(2, $this->mails());
     }
 
@@ -172,13 +177,40 @@ final class HttpTest extends TestCase
         }
     }
 
-    public function testよそのサイトから送らせる事はできず打った文は残る(): void
+    public function testよそのサイトから送らせる事はできない(): void
     {
         [$id] = $this->toConfirm();
-        $r = $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => 'x'] + self::INPUT);
-        self::assertSame(403, $r['status']);
-        self::assertStringContainsString('value="見本 太郎"', $r['body']);
+        self::assertSame(403, $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => 'x'])['status']);
         self::assertCount(0, $this->rows());
+    }
+
+    /** 確認の画面を開いたまま時間が経ち、サーバー側の記録が消えた時 */
+    #[TestWith(['send'])]
+    #[TestWith(['back'])]
+    public function test確認の画面で時間が経っても打った文は残る(string $action): void
+    {
+        $page = $this->confirm(self::INPUT)['body'];
+        // 本物の画面に在る欄だけを送る
+        preg_match_all('/<input type="hidden" name="([^"]+)" value="([^"]*)">/', $page, $m);
+        $fields = array_combine($m[1], array_map(static fn ($s) => htmlspecialchars_decode($s, ENT_QUOTES), $m[2]));
+        $this->cookies = [];
+        $r = $this->post(['action' => $action] + $fields);
+        self::assertSame(403, $r['status']);
+        self::assertStringContainsString('まだ送られていません', $r['body']);
+        self::assertStringContainsString('value="見本 太郎"', $r['body']);
+        self::assertStringContainsString("1行目\n2行目</textarea>", $r['body']);
+        self::assertCount(0, $this->rows());
+    }
+
+    public function test画面を守る設定が付いている(): void
+    {
+        $h = $this->request('', null);
+        curl_setopt($h, CURLOPT_HEADERFUNCTION, null);
+        curl_setopt($h, CURLOPT_HEADER, true);
+        $head = strtolower($this->execute($h)['body']);
+        self::assertMatchesRegularExpression('/set-cookie: contact=[^\r]+httponly; samesite=lax/', $head);
+        self::assertStringContainsString("frame-ancestors 'none'", $head);
+        self::assertStringContainsString('cache-control: no-store', $head);
     }
 
     public function test機械が見えない欄を埋めたら進めない(): void
@@ -197,6 +229,37 @@ final class HttpTest extends TestCase
         }
         self::assertStringContainsString('value="見本 太郎"', $r['body']);
         self::assertCount(5, $this->rows());
+    }
+
+    public function test別々のブラウザから同時に12件送っても5件で止まる(): void
+    {
+        $multi = curl_multi_init();
+        $handles = [];
+        for ($i = 0; $i < 12; $i++) {
+            $this->cookies = [];
+            [$id, $csrf] = $this->toConfirm();
+            $handles[] = $h = $this->request('', ['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
+            curl_multi_add_handle($multi, $h);
+        }
+        do {
+            curl_multi_exec($multi, $active);
+            curl_multi_select($multi, 0.1);
+        } while ($active);
+        $codes = array_count_values(array_map(static fn ($h) => curl_getinfo($h, CURLINFO_RESPONSE_CODE), $handles));
+        ksort($codes);
+        self::assertSame([303 => 5, 429 => 7], $codes);
+        self::assertCount(5, $this->rows());
+        self::assertCount(10, $this->mails());
+    }
+
+    public function test本当に送る設定ではお客さまと担当者へ渡して送信済みになる(): void
+    {
+        $this->stop();
+        $this->start(['MAIL_MODE' => 'mail', 'FAKE_SENDMAIL_OUT' => '/dev/null'], ['-d', 'sendmail_path=' . __DIR__ . '/bin/fake-sendmail.sh']);
+        [$id, $csrf] = $this->toConfirm();
+        $done = $this->follow($this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]));
+        self::assertStringContainsString('受付のメールをお送りしました', $done['body']);
+        self::assertSame(['sent'], array_column($this->rows(), 'mail_status'));
     }
 
     public function testメールが送れなくてもお問い合わせは残る(): void

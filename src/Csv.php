@@ -8,7 +8,7 @@ namespace Chiero\ContactForm;
 final class Csv
 {
     private const HEAD = ['受付番号', '受付日時', 'お名前', '会社名', 'メール', '電話', 'ご用件', '内容', 'メールの状態'];
-    private const STATUS = ['sent' => '送信済み', 'failed' => '失敗', 'pending' => '未確認'];
+    private const STATUS = ['sent' => '送信済み', 'failed' => '失敗', 'pending' => '未確認', 'file' => '送っていない（試用の設定）'];
 
     /**
      * @param resource $out
@@ -26,10 +26,13 @@ final class Csv
         }
     }
 
-    /** 「=」などで始まる文を、Excel が式として実行しないようにする */
+    /**
+     * Excel は「=」などで始まる文を式として実行し、数字だけの文を数に変える（09000000000 → 9000000000）。
+     * どちらも先頭に ' を付けて、届いた文字のまま残す
+     */
     private static function safe(string $s): string
     {
-        return preg_match('/\A[=+\-@\t\r]/', $s) === 1 ? "'" . $s : $s;
+        return preg_match('/\A(?:[=+\-@\t\r]|[0-9.]+(?:E[0-9]+)?\z)/i', $s) === 1 ? "'" . $s : $s;
     }
 
     /**
