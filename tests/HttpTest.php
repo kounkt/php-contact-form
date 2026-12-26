@@ -205,9 +205,12 @@ final class HttpTest extends TestCase
     public function test画面を守る設定が付いている(): void
     {
         $h = $this->request('', null);
-        curl_setopt($h, CURLOPT_HEADERFUNCTION, null);
-        curl_setopt($h, CURLOPT_HEADER, true);
-        $head = strtolower($this->execute($h)['body']);
+        $head = '';
+        curl_setopt($h, CURLOPT_HEADERFUNCTION, static function ($h, string $line) use (&$head): int {
+            $head .= strtolower($line);
+            return strlen($line);
+        });
+        $this->execute($h);
         self::assertMatchesRegularExpression('/set-cookie: contact=[^\r]+httponly; samesite=lax/', $head);
         self::assertStringContainsString("frame-ancestors 'none'", $head);
         self::assertStringContainsString('cache-control: no-store', $head);
