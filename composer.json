@@ -1,0 +1,18 @@
+{
+    "name": "chiero/php-contact-form",
+    "description": "二度押しや再読み込みをしても1件だけ届く、お問い合わせフォームの見本",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2",
+        "ext-mbstring": "*",
+        "ext-pdo": "*"
+    },
+    "require-dev": {
+        "ext-curl": "*",
+        "phpunit/phpunit": "^11.5"
+    },
+    "scripts": {
+        "test": "phpunit --testdox tests"
+    }
+}

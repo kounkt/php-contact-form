@@ -1,0 +1,295 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Chiero\ContactForm;
+
+use CurlHandle;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../src/bootstrap.php';
+
+/** 本物のサーバーを起動し、ブラウザと同じ順番で送って確かめる。 */
+final class HttpTest extends TestCase
+{
+    private const INPUT = ['name' => '見本 太郎', 'company' => '', 'email' => 'taro@example.com', 'tel' => '', 'topic' => 'その他', 'message' => "1行目\n2行目", 'agree' => '1'];
+
+    private string $dir;
+    private string $url;
+    /** @var resource */
+    private $server;
+    /** @var array<string, string> */
+    private array $cookies = [];
+
+    protected function setUp(): void
+    {
+        $this->start([]);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->stop();
+    }
+
+    /** @param array<string, string> $env */
+    private function start(array $env): void
+    {
+        $this->cookies = [];
+        $this->dir = sys_get_temp_dir() . '/contact-' . bin2hex(random_bytes(6));
+        mkdir($this->dir);
+        $s = stream_socket_server('tcp://127.0.0.1:0');
+        $address = stream_socket_get_name($s, false);
+        fclose($s);
+        $this->url = "http://$address/";
+        $base = ['DB_DSN' => "sqlite:{$this->dir}/db.sqlite", 'DB_USER' => '', 'DB_PASSWORD' => ''];
+        // MySQL の時も、試験ごとに空の表から始める
+        if (getenv('DB_DSN') !== false) {
+            $base = ['DB_DSN' => getenv('DB_DSN'), 'DB_USER' => (string) getenv('DB_USER'), 'DB_PASSWORD' => (string) getenv('DB_PASSWORD')];
+            (new \PDO($base['DB_DSN'], $base['DB_USER'], $base['DB_PASSWORD']))->exec('DROP TABLE IF EXISTS inquiries');
+        }
+        $all = $env + $base + ['MAIL_DIR' => "{$this->dir}/mail", 'KEY_FILE' => "{$this->dir}/key", 'PHP_CLI_SERVER_WORKERS' => '8'] + getenv();
+        $this->config = $all;
+        $this->server = proc_open(
+            ['setsid', PHP_BINARY, '-d', "session.save_path={$this->dir}", '-d', "error_log={$this->dir}/error.log", '-S', $address, '-t', __DIR__ . '/../public'],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', "{$this->dir}/server.log", 'w']],
+            $pipes,
+            null,
+            $all
+        );
+        for ($i = 0; $i < 100; $i++) {
+            if (@fsockopen('tcp://' . $address)) {
+                return;
+            }
+            usleep(50_000);
+        }
+        self::fail('サーバーが起動しない');
+    }
+
+    /** @var array<string, string> */
+    private array $config = [];
+
+    private function stop(): void
+    {
+        $pid = proc_get_status($this->server)['pid'];
+        posix_kill(-$pid, SIGTERM); // 手伝いの処理もまとめて止める
+        proc_close($this->server);
+    }
+
+    public function test入力から完了まで進むと1件残りメールが2通出る(): void
+    {
+        [$id, $csrf] = $this->toConfirm();
+        self::assertCount(0, $this->rows(), '確認の画面では、まだ保存しない');
+        $r = $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
+        self::assertSame(303, $r['status']);
+        $done = $this->get('?done=1');
+        self::assertStringContainsString(Notifier::receiptNo($id), $done['body']);
+        self::assertStringContainsString('受付のメールをお送りしました', $done['body']);
+        self::assertSame(['1行目' . "\n" . '2行目'], array_column($this->rows(), 'message'));
+        self::assertSame(['sent'], array_column($this->rows(), 'mail_status'));
+        self::assertCount(2, $this->mails());
+    }
+
+    public function test送るボタンを同時に20回押しても1件とメール2通だけ(): void
+    {
+        [$id, $csrf] = $this->toConfirm();
+        $multi = curl_multi_init();
+        $handles = [];
+        for ($i = 0; $i < 20; $i++) {
+            $handles[] = $h = $this->request('', ['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
+            curl_multi_add_handle($multi, $h);
+        }
+        do {
+            curl_multi_exec($multi, $active);
+            curl_multi_select($multi, 0.1);
+        } while ($active);
+        $codes = array_map(static fn ($h) => curl_getinfo($h, CURLINFO_RESPONSE_CODE), $handles);
+        self::assertSame(array_fill(0, 20, 303), $codes, 'どの1回も、完了の画面へ進む');
+        self::assertCount(1, $this->rows());
+        self::assertCount(2, $this->mails());
+    }
+
+    public function test完了の画面から戻って書き直すと別の1件として届く(): void
+    {
+        [$id, $csrf] = $this->toConfirm();
+        $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
+        $r = $this->post(['action' => 'confirm', 'submission_id' => $id, 'csrf' => $csrf, 'message' => '追加の質問'] + self::INPUT);
+        $newId = $this->hidden($r['body'], 'submission_id');
+        self::assertNotSame($id, $newId);
+        $this->post(['action' => 'send', 'submission_id' => $newId, 'csrf' => $csrf]);
+        self::assertEqualsCanonicalizing(["1行目\n2行目", '追加の質問'], array_column($this->rows(), 'message'));
+    }
+
+    public function test確認の後に中身を書き換えて送っても確認した内容が残る(): void
+    {
+        [$id, $csrf] = $this->toConfirm();
+        $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf, 'message' => '書き換え', 'email' => 'b@example.com']);
+        self::assertSame(['taro@example.com'], array_column($this->rows(), 'email'));
+        self::assertSame(["1行目\n2行目"], array_column($this->rows(), 'message'));
+    }
+
+    public function test入力に戻ると打った文が残っている(): void
+    {
+        [$id, $csrf] = $this->toConfirm();
+        $body = $this->post(['action' => 'back', 'submission_id' => $id, 'csrf' => $csrf])['body'];
+        self::assertStringContainsString('value="見本 太郎"', $body);
+        self::assertStringContainsString("1行目\n2行目</textarea>", $body);
+        self::assertStringContainsString('<option selected>その他', $body);
+    }
+
+    public function test直す所があると422で欄の横に理由が出て文が残る(): void
+    {
+        $r = $this->confirm(['email' => 'taro'] + self::INPUT);
+        self::assertSame(422, $r['status']);
+        self::assertStringContainsString('id="e-email"', $r['body']);
+        self::assertStringContainsString('aria-describedby="e-email"', $r['body']);
+        self::assertStringContainsString('value="見本 太郎"', $r['body']);
+        self::assertCount(0, $this->rows());
+    }
+
+    public function testタグを入れても画面では文字のまま(): void
+    {
+        $bad = '"><script>alert(1)</script>';
+        $confirm = $this->confirm(['name' => $bad, 'message' => $bad] + self::INPUT)['body'];
+        $form = $this->confirm(['name' => $bad, 'message' => "</textarea>$bad", 'email' => ''] + self::INPUT)['body'];
+        foreach ([$confirm, $form] as $body) {
+            self::assertStringNotContainsString('<script', $body);
+            self::assertStringContainsString('&lt;script&gt;', $body);
+        }
+    }
+
+    public function testよそのサイトから送らせる事はできず打った文は残る(): void
+    {
+        [$id] = $this->toConfirm();
+        $r = $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => 'x'] + self::INPUT);
+        self::assertSame(403, $r['status']);
+        self::assertStringContainsString('value="見本 太郎"', $r['body']);
+        self::assertCount(0, $this->rows());
+    }
+
+    public function test機械が見えない欄を埋めたら進めない(): void
+    {
+        $r = $this->confirm(['website' => 'https://spam.example'] + self::INPUT);
+        self::assertSame(422, $r['status']);
+        self::assertStringNotContainsString('spam.example', $r['body']);
+    }
+
+    public function test続けて6件目は止め内容は残す(): void
+    {
+        for ($i = 1; $i <= 6; $i++) {
+            [$id, $csrf] = $this->toConfirm();
+            $r = $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
+            self::assertSame($i <= 5 ? 303 : 429, $r['status'], "{$i}件目");
+        }
+        self::assertStringContainsString('value="見本 太郎"', $r['body']);
+        self::assertCount(5, $this->rows());
+    }
+
+    public function testメールが送れなくてもお問い合わせは残る(): void
+    {
+        $this->stop();
+        $this->start(['MAIL_DIR' => '/dev/null/mail']);
+        [$id, $csrf] = $this->toConfirm();
+        self::assertSame(303, $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf])['status']);
+        self::assertSame(['failed'], array_column($this->rows(), 'mail_status'));
+        self::assertStringContainsString('この番号をお控えください', $this->get('?done=1')['body']);
+    }
+
+    public function test保存できない時は受け付けたと言わず中の事情も見せない(): void
+    {
+        $this->stop();
+        $this->start(['DB_DSN' => 'sqlite:/dev/null/secret-place.sqlite']);
+        [$id, $csrf] = $this->toConfirm();
+        $r = $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
+        self::assertSame(500, $r['status']);
+        self::assertStringContainsString('保存できませんでした', $r['body']);
+        self::assertStringNotContainsString('secret-place', $r['body']);
+        self::assertStringNotContainsString('受け付けました', $this->get('?done=1')['body']);
+    }
+
+    public function test知らない操作とメソッドは断る(): void
+    {
+        $csrf = $this->hidden($this->get()['body'], 'csrf');
+        self::assertSame(400, $this->post(['action' => 'delete', 'csrf' => $csrf])['status']);
+        $h = $this->request('', null);
+        curl_setopt($h, CURLOPT_CUSTOMREQUEST, 'DELETE');
+        self::assertSame(405, $this->execute($h)['status']);
+    }
+
+    /** @return array{0: string, 1: string} 送信の番号と合い札 */
+    private function toConfirm(): array
+    {
+        $r = $this->confirm(self::INPUT);
+        self::assertSame(200, $r['status']);
+        self::assertStringContainsString('まだ送られていません', $r['body']);
+        return [$this->hidden($r['body'], 'submission_id'), $this->hidden($r['body'], 'csrf')];
+    }
+
+    /**
+     * @param array<string, string> $input
+     * @return array{status: int, body: string}
+     */
+    private function confirm(array $input): array
+    {
+        $form = $this->get()['body'];
+        return $this->post(['action' => 'confirm', 'submission_id' => $this->hidden($form, 'submission_id'), 'csrf' => $this->hidden($form, 'csrf')] + $input);
+    }
+
+    private function hidden(string $body, string $name): string
+    {
+        self::assertSame(1, preg_match('/name="' . $name . '" value="([0-9a-f]+)"/', $body, $m));
+        return $m[1];
+    }
+
+    /** @return array{status: int, body: string} */
+    private function get(string $path = ''): array
+    {
+        return $this->execute($this->request($path, null));
+    }
+
+    /**
+     * @param array<string, string> $data
+     * @return array{status: int, body: string}
+     */
+    private function post(array $data): array
+    {
+        return $this->execute($this->request('', $data));
+    }
+
+    /** @param array<string, string>|null $data */
+    private function request(string $path, ?array $data): CurlHandle
+    {
+        $h = curl_init($this->url . $path);
+        curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30,
+            CURLOPT_COOKIE => implode('; ', array_map(static fn ($k, $v) => "$k=$v", array_keys($this->cookies), $this->cookies)),
+            CURLOPT_HEADERFUNCTION => function ($h, string $line): int {
+                if (preg_match('/^Set-Cookie: ([^=]+)=([^;]+)/i', $line, $m) === 1) {
+                    $this->cookies[$m[1]] = $m[2];
+                }
+                return strlen($line);
+            }]);
+        if ($data !== null) {
+            curl_setopt($h, CURLOPT_POSTFIELDS, http_build_query($data));
+        }
+        return $h;
+    }
+
+    /** @return array{status: int, body: string} */
+    private function execute(CurlHandle $h): array
+    {
+        $body = curl_exec($h);
+        self::assertIsString($body, curl_error($h));
+        return ['status' => curl_getinfo($h, CURLINFO_RESPONSE_CODE), 'body' => $body];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function rows(): array
+    {
+        return [...InquiryStore::connect(['db_dsn' => $this->config['DB_DSN'], 'db_user' => $this->config['DB_USER'], 'db_password' => $this->config['DB_PASSWORD']])->all()];
+    }
+
+    /** @return list<string> */
+    private function mails(): array
+    {
+        return glob("{$this->dir}/mail/*.txt") ?: [];
+    }
+}

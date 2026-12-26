@@ -1,0 +1,58 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  sqlite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.4']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '${{ matrix.php }}', extensions: 'mbstring, pdo_sqlite, curl, posix', coverage: none }
+      - run: composer update --no-interaction --no-progress
+      - run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+      - run: composer test
+  mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      db:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: ci-only, MYSQL_DATABASE: contact }
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pci-only" --health-interval 3s --health-timeout 3s --health-retries 30
+    env:
+      DB_DSN: mysql:host=127.0.0.1;dbname=contact;charset=utf8mb4
+      DB_USER: root
+      DB_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.4', extensions: 'mbstring, pdo_mysql, pdo_sqlite, curl, posix', coverage: none }
+      - run: composer update --no-interaction --no-progress
+      - run: composer test
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.4', extensions: 'mbstring, pdo_sqlite', coverage: none }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - run: npm install --no-save --no-package-lock playwright@1 && npx playwright install --with-deps chromium
+      - name: 起動して、画面を操作する
+        run: |
+          php -S localhost:8000 -t public > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/ > /dev/null && break; sleep 1; done
+          node tests/screen.mjs
+          php bin/export.php | tee inquiries.csv
+          test "$(php bin/export.php | grep -c 'taro@example.com')" = 2
+          test "$(ls var/mail | wc -l)" = 4
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: shots, path: shots, retention-days: 7 }
