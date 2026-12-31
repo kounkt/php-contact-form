@@ -10,7 +10,8 @@ const cases = JSON.parse(readFileSync(new URL('./cases.json', import.meta.url), 
 mkdirSync('shots-qa', { recursive: true });
 
 const csv = () => execFileSync('php', ['bin/export.php'], { encoding: 'utf8' });
-const saved = () => Number(execFileSync('php', ['-r', '$d=new PDO("sqlite:var/inquiries.sqlite");echo $d->query("SELECT COUNT(*) FROM inquiries")->fetchColumn();'], { encoding: 'utf8' }));
+// 保存の件数。1件も無い時は表がまだ無いので、書き出しと同じ道を通して表を作らせてから数える
+const saved = () => { csv(); return Number(execFileSync('php', ['-r', '$d=new PDO("sqlite:var/inquiries.sqlite");echo $d->query("SELECT COUNT(*) FROM inquiries")->fetchColumn();'], { encoding: 'utf8' })); };
 class Ng extends Error {}
 const must = (value, actual) => { if (!value) throw new Ng(actual); return actual; };
 
@@ -80,7 +81,7 @@ const run = {
   C02: async ({ page }) => { await fill(page); await next(page); await send(page); return must(/^[0-9A-F-]{9}$/.test(await no(page)), '受付番号が出た'); },
   C03: async ({ page }) => { const wide = []; const look = async (w) => { const o = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); if (o > 0) wide.push(`${w}が${o}px`); }; await page.goto(OPEN); await look('入力'); await next(page); await look('理由つき'); await fill(page, { name: 'W'.repeat(50), email: `${'a'.repeat(60)}@example.com`, message: 'https://example.com/' + 'x'.repeat(200) }); await next(page); await look('確認'); await send(page); await look('完了'); return must(wide.length === 0, wide.length ? `はみ出した：${wide.join('・')}` : '4画面とも、はみ出しは0px'); },
   C04: async ({ page }) => { await page.goto(OPEN); const stops = []; const k = page.keyboard; const tab = async () => { await k.press('Tab'); stops.push(await page.evaluate(() => document.activeElement.id || document.activeElement.textContent.trim())); }; const type = { name: '鍵盤 一郎', email: 'key@example.com', message: 'キーボードだけで送ります。' }; for (let i = 0; i < 14; i++) { await tab(); const at = stops.at(-1); if (type[at]) await k.type(type[at]); if (at === 'topic') await k.press('ArrowDown'); if (at === 'agree') await k.press('Space'); if (at === '確認へ進む') { await k.press('Enter'); break; } } await page.waitForURL(/confirm=/); for (let i = 0; i < 6; i++) { await tab(); if (stops.at(-1) === 'この内容で送る') { await k.press('Enter'); break; } } await page.locator('.no').waitFor(); return must(!stops.includes('website'), `受付番号が出た。見えない欄に${stops.includes('website') ? '止まった' : '止まらない'}`); },
-  C05: async ({ page }) => { await fill(page, { email: 'x', name: '' }); await next(page); await page.locator('.notice a', { hasText: 'メール' }).click(); const at = await page.evaluate(() => location.hash); await page.keyboard.press('Tab'); const box = await page.locator('#email').boundingBox(); return must(at === '#email' && box.y >= 0 && box.y < 900, `メールの欄が画面の中に出た（位置 ${at}）`); },
+  C05: async ({ page }) => { await fill(page, { email: 'x', name: '' }); await next(page); await page.locator('.notice a', { hasText: 'メール' }).click(); await page.waitForTimeout(300); const at = await page.evaluate(() => document.activeElement.id); return must(at === 'email', at === 'email' ? 'メールの欄に移り、そのまま打てる' : `メールの欄に移らない（今の場所「${at}」）`); },
   C06: async ({ page }) => { await fill(page, { message: '=1+1', name: 'CSV 確認' }); await next(page); await send(page); await no(page); const line = csv().split('\r\n').find((l) => l.includes('CSV 確認')) ?? ''; return must(line.includes("'=1+1"), line.includes("'=1+1") ? "「'=1+1」と、文字の形で出た" : '式のまま出た'); },
 };
 
