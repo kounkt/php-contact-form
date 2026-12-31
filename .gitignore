@@ -6,3 +6,8 @@ composer.lock
 node_modules/
 .DS_Store
 /config.local.php
+/results.json
+/shots-qa/
+/shots/
+/*.log
+__pycache__/
