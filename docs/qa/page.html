@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap">
 <style>
 :root{--ink:#17212e;--navy:#1f3a5f;--line:#d3dae2;--soft:#f3f6f9;--ng:#b3261e;--ngb:#fbe9e7;--ok:#1b6a43;--okb:#e5f3ea;--g:clamp(18px,4vw,48px)}
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:70px}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:70px}section{scroll-margin-top:-20px}
 body{margin:0;color:var(--ink);background:#fff;font:400 16px/1.8 "BIZ UDPGothic","Hiragino Sans",sans-serif;-webkit-text-size-adjust:100%}
 .wrap{max-width:1180px;margin:auto;padding-inline:var(--g)}
 .note{background:var(--navy);color:#fff;font-size:14px;line-height:1.6;padding-block:9px}
@@ -23,9 +23,9 @@ h2+p{margin:0 0 22px;max-width:48em}
 .runs{display:grid;gap:18px;border-top:3px solid var(--ink);padding-top:20px}
 .run{display:grid;grid-template-columns:150px 1fr 190px;gap:20px;align-items:center}
 .run b{font-size:17px;line-height:1.5}.run small{display:block;font-weight:400;font-size:14px}
-.sq{display:grid;grid-template-columns:repeat(37,1fr);gap:4px}
+.sq{display:grid;grid-template-columns:repeat(55,1fr);gap:3px}
 .sq a{height:38px;border-radius:3px;background:#9cc9b1;text-decoration:none;color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px;line-height:1}
-.sq a.x{background:var(--ng)}.sq a:hover{outline:2px solid var(--ink)}
+.sq a.x{font-size:12px;background:var(--ng)}.sq a:hover{outline:2px solid var(--ink)}
 .sum{font-size:18px;font-weight:700;text-align:right}
 .get{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:28px}
 .btn{background:var(--navy);color:#fff;text-decoration:none;border-radius:6px;padding:13px 22px;font-weight:700}.btn:hover{background:#14294a}
@@ -34,7 +34,7 @@ th{background:var(--navy);color:#fff;text-align:left;font-weight:700;padding:9px
 td{border-bottom:1px solid var(--line);padding:11px 12px;vertical-align:top}
 .plan{display:grid;grid-template-columns:9em 1fr;margin:0;border-top:1px solid var(--line)}
 .plan dt,.plan dd{margin:0;padding:12px 0;border-bottom:1px solid var(--line)}.plan dt{font-weight:700}
-.two{display:grid;grid-template-columns:minmax(0,1fr);gap:26px}.flow{max-width:940px}
+.two{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:44px;align-items:start}h2~h3{font-size:21px;margin:40px 0 12px}.rep h3{font-size:19px;margin:0 0 8px}.rep ul+h3{margin-top:22px}.rep{display:grid;grid-template-columns:1.2fr 1fr;gap:24px 56px}.rep ol,.rep ul{margin:0;padding-left:1.4em}.rep li{margin-bottom:8px}h2+p.judge{font-size:clamp(18px,1.7vw,21px);font-weight:700;border-left:5px solid var(--ok);padding:6px 0 6px 18px}
 .two svg{width:100%;height:auto;font-family:inherit}.id{fill:#1f3a5f;font-weight:700}
 .tech td:last-child{white-space:nowrap;font-weight:700}
 .bug{border-top:3px solid var(--ng);padding-top:18px;margin-top:34px}.bug h3{font-size:clamp(20px,2vw,25px);line-height:1.5;margin:0}.meta{margin:4px 0 18px;font-size:15px}
@@ -48,38 +48,38 @@ td{border-bottom:1px solid var(--line);padding:11px 12px;vertical-align:top}
 .not{background:var(--soft);padding:22px var(--g);border-radius:6px}.not p{margin:0}
 footer{border-top:1px solid var(--line);margin-top:80px;padding-block:26px 60px;font-size:15px}
 @media(max-width:760px){
-.run{grid-template-columns:1fr;gap:8px}.sq{grid-template-columns:repeat(13,1fr)}.sq a{height:22px;font-size:12px}.sum{text-align:left;font-size:16px}
-.pics{grid-template-columns:1fr}.plan,.bug dl{grid-template-columns:1fr}.plan dt,.bug dt{border:0;padding-bottom:0}.plan dd,.bug dd{padding-top:2px}
-table,tbody,tr,td{display:block}thead{position:absolute;clip-path:inset(50%)}tr{border:1px solid var(--line);border-radius:6px;padding:10px 14px;margin-bottom:12px}
+.run{grid-template-columns:1fr;gap:8px}.sq{grid-template-columns:repeat(14,1fr)}.sq a{height:22px;font-size:12px}.sum{text-align:left;font-size:16px}
+.pics,.two,.rep{grid-template-columns:minmax(0,1fr)}.flow{max-width:320px;margin:auto}nav{position:static}nav .wrap{flex-wrap:wrap;padding-block:8px}nav a{padding-block:7px}.plan,.bug dl{grid-template-columns:1fr}.plan dt,.bug dt{border:0;padding-bottom:0}.plan dd,.bug dd{padding-top:2px}
+table,tbody,tr,td{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}tr{border:1px solid var(--line);border-radius:6px;padding:10px 14px;margin-bottom:12px}
 td{border:0;padding:5px 0;overflow-wrap:anywhere}td::before{content:attr(data-l);display:block;font-size:13px;color:#4c5866;font-weight:400}
 .cases td:nth-child(6){text-align:left}.cases td:nth-child(n+6){display:inline-block;margin-right:26px}
-.flow{overflow-x:auto}.flow svg{min-width:680px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style></head><body>
 <div class="note"><div class="wrap">テスト文書の見本です。題材は当社が公開しているフォームで、結果は実際に動かした物です。</div></div>
-<nav aria-label="目次"><div class="wrap"><a href="#result">結果</a><a href="#questions">質問の表</a><a href="#plan">計画書</a><a href="#design">設計書</a><a href="#bugs">不具合の票</a><a href="#cases">ケース{{N}}件</a><a href="#next">次にする事</a></div></nav>
+<nav aria-label="目次"><div class="wrap"><a href="#result">結果</a><a href="#report">報告書</a><a href="#questions">質問の表</a><a href="#plan">計画書</a><a href="#design">設計書</a><a href="#bugs">不具合の票</a><a href="#cases">ケース{{N}}件</a></div></nav>
 <main class="wrap">
 <section id="result"><h1><span>{{N}}件を試し、</span><span>不具合を{{BUGN}}つ直しました。</span></h1>
-<p class="lead">お問い合わせフォームの、質問の表からテスト報告書までの1冊です。1回目は{{F1}}件が不合格でした。直した後に{{N}}件を全部やり直し、すべて合格しています。</p>
+<p class="lead">お問い合わせフォームの、質問の表からテスト報告書までの1冊です。直す前は{{F1}}件が不合格でした。直した後に{{N}}件を全部やり直し、すべて合格しています。</p>
 <div class="runs" id="runs"></div>
-<div class="get"><a class="btn" href="test-documents.xlsx" download>Excel で受け取る（6シート）</a><a href="{{RUN1}}">1回目の実行の記録</a><a href="{{RUN2}}">2回目の実行の記録</a></div></section>
-<section id="questions"><h2>設計を読んで、先に5つ質問しました。</h2><p>書かれていない動きを、テストを作る前に表にします。この見本では、答えは当社で決めています。</p>{{QUESTIONS}}</section>
+<div class="get"><a class="btn" href="test-documents.xlsx" download>Excel で受け取る（8シート）</a><a href="{{RUN1}}">直す前の実行の記録</a><a href="{{RUN2}}">直した後の実行の記録</a></div></section>
+<section id="report"><h2>テスト報告書</h2><p class="judge">{{JUDGE}}。</p>
+<div class="rep"><div><h3>改善の案</h3><ol>{{IMPROVE}}</ol></div><div><h3>残る心配</h3><ul>{{RISK}}</ul><h3>次にする事</h3><ol>{{NEXT}}</ol></div></div></section>
+<section id="questions"><h2>書かれていない動きを、5つ質問にしました。</h2><p>お仕事では、テストケースを作る前にこの表をお渡しします。この見本では、答えは当社で決めています。</p>{{QUESTIONS}}</section>
 <section id="plan"><h2>テスト計画書</h2><p>何を確かめて、何を確かめないか。どこまで進んだら終わりにするか。</p>{{PLAN}}</section>
-<section id="design"><h2>テスト設計書</h2><p>画面の行き来を図にし、矢印ごとにケースを割り当てました。入力の決まりは、境目の値を選んでいます。</p><div class="two"><div class="flow">{{FLOW}}</div>{{TECH}}</div></section>
+<section id="design"><h2>テスト設計書</h2><p>説明書の動き、画面の行き来、入力の境目の3つの面から、抜けがないかを見ています。</p><h3>説明書との対応</h3>{{SPEC}}<h3>画面の行き来</h3><div class="two"><div class="flow">{{FLOW}}</div>{{FLOWT}}</div><h3>ケースの選び方</h3>{{TECH}}</section>
 <section id="bugs"><h2>不具合の票</h2><p>不合格の{{F1}}件は、原因が{{BUGN}}つでした。</p>{{BUGS}}</section>
 <section id="cases"><h2>テストケース {{N}}件</h2><p>期待する結果は、動かす前に書いた物です。優先度「高」は{{HIGH}}件です。</p>
-<div class="pick" role="group" aria-label="見るケースを選ぶ"><button type="button" aria-pressed="true" data-f="all">すべて</button><button type="button" aria-pressed="false" data-f="bad">1回目が不合格</button><button type="button" aria-pressed="false" data-f="high">優先度「高」</button></div>
-<table class="cases"><thead><tr><th scope=col>番号</th><th scope=col>機能と観点</th><th scope=col>前提と操作</th><th scope=col>期待する結果</th><th scope=col>実際の結果</th><th scope=col>優先度</th><th scope=col>1回目</th><th scope=col>2回目</th></tr></thead><tbody>{{CASES}}</tbody></table></section>
-<section id="next"><h2>次にする事</h2><p>まだ確かめていない所と、続けて守る所です。</p><ol>{{NEXT}}</ol></section>
+<div class="pick" role="group" aria-label="見るケースを選ぶ"><button type="button" aria-pressed="true" data-f="all">すべて</button><button type="button" aria-pressed="false" data-f="bad">直す前に不合格</button><button type="button" aria-pressed="false" data-f="high">優先度「高」</button></div>
+<table class="cases"><thead><tr><th scope=col>番号</th><th scope=col>機能と観点</th><th scope=col>前提と操作</th><th scope=col>期待する結果</th><th scope=col>実際の結果</th><th scope=col>優先度</th><th scope=col>直す前</th><th scope=col>直した後</th></tr></thead><tbody>{{CASES}}</tbody></table></section>
 </main>
 <footer><div class="wrap">作成：株式会社CHIERO　<a href="{{REPO}}">題材のコードと、テストを動かす仕組み（GitHub）</a></div></footer>
 <script>
 const rows=[...document.querySelectorAll('.cases tbody tr')],box=document.querySelector('#runs');
-for(const [k,label,sub] of [[7,'1回目','直す前'],[8,'2回目','直した後・全件']]){
+for(const [k,label,sub] of [[7,'直す前',rows.length+'件'],[8,'直した後','全件をもう一度']]){
  const d=document.createElement('div');d.className='run';let ng=0;
  const sq=rows.map(r=>{const bad=!r.children[k-1].textContent.includes('○');ng+=bad;return `<a href="#${r.id}" class="${bad?'x':''}" aria-label="${r.id} ${bad?'不合格':'合格'}" title="${r.id} ${bad?'不合格':'合格'}">${bad?'×':''}</a>`}).join('');
  d.innerHTML=`<b>${label}<small>${sub}</small></b><div class="sq">${sq}</div><div class="sum"><span class="ok">合格 ${rows.length-ng}</span>　<span class="${ng?'ng':''}">不合格 ${ng}</span></div>`;box.append(d)}
 const btn=[...document.querySelectorAll('.pick button')],show=f=>{for(const b of btn)b.setAttribute('aria-pressed',b.dataset.f===f);for(const r of rows)r.hidden=f!=='all'&&r.dataset[f]!=='1'};
-btn.forEach(b=>b.addEventListener('click',()=>show(b.dataset.f)));box.addEventListener('click',e=>{if(e.target.closest('a'))show('all')});
+if(innerWidth<761)show('bad');btn.forEach(b=>b.addEventListener('click',()=>show(b.dataset.f)));box.addEventListener('click',e=>{if(e.target.closest('a'))show('all')});
 </script></body></html>
