@@ -19,7 +19,10 @@ jobs:
         run: |
           LIMIT_COUNT=1000 php -S localhost:8001 -t public > s1.log 2>&1 &
           DB_DSN=sqlite:/tmp/limited.sqlite KEY_FILE=/tmp/limited.key php -S localhost:8002 -t public > s2.log 2>&1 &
-          for p in 8001 8002; do for i in $(seq 1 30); do curl -sf localhost:$p/ > /dev/null && break; sleep 1; done; done
+          DB_DSN=sqlite:/tmp/shared.sqlite KEY_FILE=/tmp/shared.key php -S localhost:8003 -t public > s3.log 2>&1 &
+          DB_DSN=sqlite:/tmp/short.sqlite KEY_FILE=/tmp/short.key LIMIT_SECONDS=15 php -S localhost:8004 -t public > s4.log 2>&1 &
+          DB_DSN=sqlite:/tmp/nomail.sqlite KEY_FILE=/tmp/nomail.key MAIL_DIR=/dev/null/mail php -S localhost:8005 -t public > s5.log 2>&1 &
+          for p in 8001 8002 8003 8004 8005; do for i in $(seq 1 30); do curl -sf localhost:$p/ > /dev/null && break; sleep 1; done; done
           node tests/qa/run.mjs
       - if: always()
         uses: actions/upload-artifact@v5

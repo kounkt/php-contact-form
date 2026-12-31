@@ -10,3 +10,4 @@ node_modules/
 /shots-qa/
 /shots/
 /*.log
+__pycache__/
