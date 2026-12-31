@@ -90,9 +90,11 @@ final class InquiryForm
         return $e;
     }
 
+    /** 前後の空白を取る。幅のない空白など、目に見えない文字も空白として扱う（見えない文字だけの名前を通さない） */
     private static function trim(string $s): string
     {
-        return (string) preg_replace('/\A[\s\x{3000}]+|[\s\x{3000}]+\z/u', '', $s);
+        $blank = '[\s\x{3000}\x{00AD}\x{200B}-\x{200F}\x{2060}\x{2800}\x{3164}\x{FEFF}]+';
+        return (string) preg_replace("/\\A$blank|$blank\\z/u", '', $s);
     }
 
     private static function hasControl(string $s): bool

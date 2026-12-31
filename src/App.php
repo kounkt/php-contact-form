@@ -59,10 +59,13 @@ final class App
         $confirm = self::id($_GET['confirm'] ?? '');
         $edit = self::id($_GET['edit'] ?? '');
 
-        if (isset($_GET['done']) && isset($_SESSION['last_sent'])) {
-            $this->render('done', ['no' => Notifier::receiptNo($_SESSION['last_sent']), 'mail' => $_SESSION['mail'] ?? '']);
+        // どのお問い合わせの完了かを番号で持つ。タブを2つ使っても、別の受付番号に替わらない
+        $done = self::id($_GET['done'] ?? '');
+
+        if ($done !== '' && in_array($done, $_SESSION['sent'], true)) {
+            $this->render('done', ['no' => Notifier::receiptNo($done), 'mail' => $_SESSION['mail_status'][$done] ?? '']);
         } elseif ($confirm !== '' && in_array($confirm, $_SESSION['sent'], true)) {
-            $this->redirect('done', '1');
+            $this->redirect('done', $confirm);
         } elseif ($confirm !== '' && ($_SESSION['drafts'][$confirm]['ready'] ?? false)) {
             $this->render('confirm', ['v' => $_SESSION['drafts'][$confirm]['v'], 'id' => $confirm]);
         } elseif ($edit !== '' && isset($_SESSION['drafts'][$edit])) {
@@ -97,7 +100,7 @@ final class App
     {
         // 二度押し・再読み込み・「戻る」からの送り直しは、完了の画面へ送るだけ
         if ($id !== '' && in_array($id, $_SESSION['sent'], true)) {
-            $this->redirect('done', '1');
+            $this->redirect('done', $id);
             return;
         }
         // 確認した内容はサーバー側に持っているので、確認の後に書き換えられない
@@ -124,12 +127,12 @@ final class App
         }
 
         // 保存が先、メールは後。メールが失敗しても、お問い合わせは残る
-        $_SESSION['mail'] = $isNew ? $this->notify($store, $id, $v) : '';
+        $_SESSION['mail_status'][$id] = $isNew ? $this->notify($store, $id, $v) : '';
 
         $_SESSION['sent'] = array_slice([...$_SESSION['sent'], $id], -20);
-        $_SESSION['last_sent'] = $id;
+        $_SESSION['mail_status'] = array_intersect_key($_SESSION['mail_status'], array_flip($_SESSION['sent']));
         unset($_SESSION['drafts'][$id]);
-        $this->redirect('done', '1');
+        $this->redirect('done', $id);
     }
 
     /**
@@ -241,5 +244,6 @@ final class App
         $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
         $_SESSION['drafts'] ??= [];
         $_SESSION['sent'] ??= [];
+        $_SESSION['mail_status'] ??= [];
     }
 }
