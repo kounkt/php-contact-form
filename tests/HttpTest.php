@@ -86,7 +86,7 @@ final class HttpTest extends TestCase
         self::assertCount(0, $this->rows(), '確認の画面では、まだ保存しない');
         $r = $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
         self::assertSame(303, $r['status']);
-        $done = $this->get('?done=1');
+        $done = $this->get("?done=$id");
         self::assertStringContainsString(Notifier::receiptNo($id), $done['body']);
         self::assertStringContainsString('メールは送っていません', $done['body'], '試用の設定では、送ったと言わない');
         self::assertSame(['1行目' . "\n" . '2行目'], array_column($this->rows(), 'message'));
@@ -156,7 +156,19 @@ final class HttpTest extends TestCase
     {
         [$id, $csrf] = $this->toConfirm();
         $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf]);
-        self::assertSame('?done=1', $this->get("?confirm=$id")['location']);
+        self::assertSame("?done=$id", $this->get("?confirm=$id")['location']);
+    }
+
+    public function testタブを2つ使っても完了の画面の受付番号は替わらない(): void
+    {
+        [$first, $csrf] = $this->toConfirm();
+        [$second] = $this->toConfirm();
+        $this->post(['action' => 'send', 'submission_id' => $first, 'csrf' => $csrf]);
+        $this->post(['action' => 'send', 'submission_id' => $second, 'csrf' => $csrf]);
+        self::assertStringContainsString(Notifier::receiptNo($first), $this->get("?done=$first")['body']);
+        self::assertStringContainsString(Notifier::receiptNo($second), $this->get("?done=$second")['body']);
+        $this->cookies = [];
+        self::assertStringNotContainsString('受け付けました', $this->get("?done=$first")['body'], '別のブラウザでは見えない');
     }
 
     public function test人の確認の画面は番号を知っていても見えない(): void
@@ -272,7 +284,7 @@ final class HttpTest extends TestCase
         [$id, $csrf] = $this->toConfirm();
         self::assertSame(303, $this->post(['action' => 'send', 'submission_id' => $id, 'csrf' => $csrf])['status']);
         self::assertSame(['failed'], array_column($this->rows(), 'mail_status'));
-        self::assertStringContainsString('この番号をお控えください', $this->get('?done=1')['body']);
+        self::assertStringContainsString('この番号をお控えください', $this->get("?done=$id")['body']);
     }
 
     public function test保存できない時は受け付けたと言わず中の事情も見せない(): void
@@ -284,7 +296,7 @@ final class HttpTest extends TestCase
         self::assertSame(500, $r['status']);
         self::assertStringContainsString('保存できませんでした', $r['body']);
         self::assertStringNotContainsString('secret-place', $r['body']);
-        self::assertStringNotContainsString('受け付けました', $this->get('?done=1')['body']);
+        self::assertStringNotContainsString('受け付けました', $this->get("?done=$id")['body']);
     }
 
     public function test知らない操作とメソッドは断る(): void
@@ -369,7 +381,7 @@ final class HttpTest extends TestCase
     {
         $body = curl_exec($h);
         self::assertIsString($body, curl_error($h));
-        // 移り先は「?done=1」のような相対の形だけ。よそのサイトへは移らない
+        // 移り先は「?done=…」のような相対の形だけ。よそのサイトへは移らない
         $location = substr((string) curl_getinfo($h, CURLINFO_REDIRECT_URL), strlen($this->url));
         return ['status' => curl_getinfo($h, CURLINFO_RESPONSE_CODE), 'body' => $body, 'location' => $location];
     }

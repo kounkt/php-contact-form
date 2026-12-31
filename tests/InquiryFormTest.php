@@ -39,6 +39,13 @@ final class InquiryFormTest extends TestCase
         self::assertSame("1行目\n2行目", $v['message']);
     }
 
+    public function test文の途中の見えない文字は残す(): void
+    {
+        $family = "👨\u{200D}👩\u{200D}👧で使います";
+        [$v] = InquiryForm::read(['message' => $family] + self::OK);
+        self::assertSame($family, $v['message'], '組み合わせの絵文字を壊さない');
+    }
+
     public function test文字数は見た目の文字で数える(): void
     {
         [, $ok] = InquiryForm::read(['message' => str_repeat('あ', 2000), 'name' => str_repeat('髙', 50)] + self::OK);
@@ -63,6 +70,8 @@ final class InquiryFormTest extends TestCase
             '壊れた文字' => ['name', "\xE3\x81"],
             '内容に見えない文字' => ['message', "a\x00b"],
             '空白だけの内容' => ['message', "　 \n　"],
+            '幅のない空白だけの名前' => ['name', "\u{200B}\u{200B}"],
+            '幅のない空白だけの内容' => ['message', "\u{200B}\n\u{FEFF}"],
         ];
     }
 
